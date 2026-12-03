@@ -134,7 +134,7 @@ runs:
           echo "  ====  pyenv found, but $PYENV_ROOT isn't a git checkout; using it as it is"
         else
           echo "  ====  pyenv not functional, installing at: $PYENV_ROOT"
-          rm -rf "$PYENV_ROOT"
+          # Install in place: anything already in $PYENV_ROOT, such as built versions, is kept.
           git init --quiet "$PYENV_ROOT"
           git -C "$PYENV_ROOT" remote add origin https://github.com/pyenv/pyenv.git
         fi
