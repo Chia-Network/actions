@@ -1,8 +1,8 @@
 name: "Setup Python"
 description: "Set up a specific version of Python and add the command-line tools to the PATH."
 # Inputs match the upstream setup-python action.
-# GitHub-hosted runners use upstream actions/setup-python. Self-hosted runners and
-# containers build Python with pyenv, which doesn't support `cache` or `architecture`.
+# GitHub-hosted and Blacksmith runners use upstream actions/setup-python. Other self-hosted
+# runners and containers build Python with pyenv, which doesn't support `cache` or `architecture`.
 inputs:
   python-version:
     description: "Version range or exact version of a Python version to use, using SemVer's version range syntax."
@@ -36,7 +36,7 @@ inputs:
 outputs:
   python-version:
     description: "The installed python version. Useful when given a version range as input."
-    value: ${{ steps.upstream.outputs.python-version || steps.pyenv.outputs.python-version }}
+    value: ${{ steps.pyenv.outputs.python-version || steps.upstream.outputs.python-version }}
   cache-hit:
     description: "A boolean value to indicate a cache entry was found. Empty when Python is built with pyenv."
     value: ${{ steps.upstream.outputs.cache-hit }}
@@ -91,9 +91,13 @@ runs:
 
     - name: Call upstream setup-python action
       uses: actions/setup-python@v7
-      # Requires native m1 runner software, not x64 running via arch flags
-      if: runner.environment == 'github-hosted' && inputs.force-pyenv == 'false' && steps.detect-container.outputs.in_container == 'false'
+      # Requires native m1 runner software, not x64 running via arch flags.
+      # Blacksmith runners report as self-hosted but use GitHub's runner images, so the
+      # upstream action works there and avoids building Python from source with pyenv.
+      if: (runner.environment == 'github-hosted' || startsWith(runner.name, 'blacksmith-')) && inputs.force-pyenv == 'false' && steps.detect-container.outputs.in_container == 'false'
       id: upstream
+      # On Blacksmith, fall back to pyenv below if upstream has no build of the requested version.
+      continue-on-error: ${{ startsWith(runner.name, 'blacksmith-') && runner.os != 'Windows' }}
       with:
         python-version: ${{ steps.select.outputs.version-string }}
         architecture: ${{ inputs.architecture }}
@@ -102,7 +106,7 @@ runs:
         cache-dependency-path: ${{ inputs.cache-dependency-path }}
 
     - name: Setup Python with pyenv
-      if: steps.upstream.conclusion == 'skipped'
+      if: steps.upstream.conclusion == 'skipped' || steps.upstream.outcome == 'failure'
       id: pyenv
       shell: sh
       env:

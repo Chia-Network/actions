@@ -33,6 +33,7 @@ jobs:
             matrix: macos
             runs-on:
               arm:
+                blacksmith: [blacksmith-6vcpu-macos-15]
                 chia: [macOS, ARM64]
                 github: [macos-latest]
               intel:
@@ -42,8 +43,10 @@ jobs:
             matrix: ubuntu
             runs-on:
               arm:
+                blacksmith: [blacksmith-4vcpu-ubuntu-2404-arm]
                 github: [ubuntu-24.04-arm]
               intel:
+                blacksmith: [blacksmith-4vcpu-ubuntu-2404]
                 github: [ubuntu-24.04]
           - name: Windows
             matrix: windows
@@ -113,6 +116,9 @@ jobs:
           - name: Intel
             matrix: intel
         environment:
+          - name: Blacksmith
+            matrix: blacksmith
+            context: self-hosted
           - name: Chia
             matrix: chia
             context: self-hosted
@@ -124,6 +130,24 @@ jobs:
               matrix: windows
             arch:
               matrix: arm
+          - os:
+              matrix: windows
+            environment:
+              matrix: blacksmith
+          - os:
+              matrix: debian
+            environment:
+              matrix: blacksmith
+          - os:
+              matrix: rocky
+            environment:
+              matrix: blacksmith
+          - os:
+              matrix: macos
+            arch:
+              matrix: intel
+            environment:
+              matrix: blacksmith
           - os:
               matrix: windows
             environment:
