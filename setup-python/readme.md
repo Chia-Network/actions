@@ -1,6 +1,13 @@
 # Setup Python
 
-Wrapper around actions/setup-python that also will support python on ARM64 macOS (viw Homebrew) and ARM64 Linux (via pyenv).
+Wrapper around actions/setup-python that also supports runners where the upstream action doesn't work.
+
+- GitHub-hosted runners use upstream actions/setup-python.
+- Self-hosted runners and container jobs build Python with [pyenv](https://github.com/pyenv/pyenv).
+  The `cache` and `architecture` inputs are ignored there.
+  pyenv is fetched from its `master` branch; set `pyenv-ref` to a tag or commit to pin it.
+- `force-pyenv: true` uses pyenv everywhere.
+
 Note that the mac runners must be running with native GitHub Actions runner code, NOT the `arch` flag workaround.
 Setting `allow-prerelease` to `true` will allow alpha, beta, and RC versions.
 This is only usable when specifying just major and minor versions.

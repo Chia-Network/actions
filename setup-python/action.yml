@@ -1,7 +1,8 @@
 name: "Setup Python"
 description: "Set up a specific version of Python and add the command-line tools to the PATH."
-# Inputs match the upstream setup-python action
-# Not all of them are necessarily supported for the M1 or ARM64 linux versions
+# Inputs match the upstream setup-python action.
+# GitHub-hosted runners use upstream actions/setup-python. Self-hosted runners and
+# containers build Python with pyenv, which doesn't support `cache` or `architecture`.
 inputs:
   python-version:
     description: "Version range or exact version of a Python version to use, using SemVer's version range syntax."
@@ -28,11 +29,17 @@ inputs:
     required: false
     default: "false"
     description: "Adjusts the passed in Python version to allow for pre-releases based on a simple major.minor request."
+  pyenv-ref:
+    required: false
+    default: "master"
+    description: "Branch, tag or commit of pyenv/pyenv to use when Python is built with pyenv. Set a tag or commit to pin it."
 outputs:
   python-version:
     description: "The installed python version. Useful when given a version range as input."
+    value: ${{ steps.upstream.outputs.python-version || steps.pyenv.outputs.python-version }}
   cache-hit:
-    description: "A boolean value to indicate a cache entry was found"
+    description: "A boolean value to indicate a cache entry was found. Empty when Python is built with pyenv."
+    value: ${{ steps.upstream.outputs.cache-hit }}
   python-version-string:
     description: "The python version string passed to upstream actions/setup-python"
     value: ${{ steps.select.outputs.version-string }}
@@ -54,10 +61,11 @@ runs:
         fi
 
     - name: Disallow specifying a patch version when allowing pre-releases
-      if: steps.inspect.outputs.patch-specified == 'true' && inputs.allow-prelease
+      if: steps.inspect.outputs.patch-specified == 'true' && inputs.allow-prerelease == 'true'
       shell: sh
       run: |
-        false
+        echo "::error::allow-prerelease can only be used with a major.minor python-version, not a patch version"
+        exit 1
 
     - name: Create version string
       shell: sh
@@ -93,29 +101,66 @@ runs:
         token: ${{ inputs.token }}
         cache-dependency-path: ${{ inputs.cache-dependency-path }}
 
-    - name: Setup Python on ARM64 (pyenv)
+    - name: Setup Python with pyenv
       if: steps.upstream.conclusion == 'skipped'
+      id: pyenv
       shell: sh
+      env:
+        REQUESTED_PYTHON_VERSION: ${{ inputs.python-version }}
+        PATCH_SPECIFIED: ${{ steps.inspect.outputs.patch-specified }}
+        ALLOW_PRERELEASE: ${{ inputs.allow-prerelease }}
+        PYENV_REF: ${{ inputs.pyenv-ref }}
+        UNSUPPORTED_CACHE: ${{ inputs.cache }}
+        UNSUPPORTED_ARCHITECTURE: ${{ inputs.architecture }}
       run: |
-        export PYENV_ROOT="$HOME/.pyenv"
-        echo "PYENV_ROOT=$HOME/.pyenv" >> $GITHUB_ENV
-
-        export PATH="$PYENV_ROOT/bin:$PATH"
-        echo "$PYENV_ROOT/bin" >> $GITHUB_PATH
-        echo "PATH=$PYENV_ROOT/bin:$PATH" >> $GITHUB_ENV
-
-        if ! (pyenv -h > /dev/null 2> /dev/null); then
-          echo "  ====  pyenv not functional, installing at: $PYENV_ROOT"
-          curl https://pyenv.run | bash
-        else
-          echo "  ====  pyenv found, updating"
+        if [ -n "${UNSUPPORTED_CACHE}" ]; then
+          echo "::warning::setup-python: the 'cache' input is ignored when Python is built with pyenv"
+        fi
+        if [ -n "${UNSUPPORTED_ARCHITECTURE}" ]; then
+          echo "::warning::setup-python: the 'architecture' input is ignored when Python is built with pyenv"
         fi
 
-        cd "$(pyenv root)" && git pull
+        export PYENV_ROOT="$HOME/.pyenv"
+        echo "PYENV_ROOT=$HOME/.pyenv" >> "$GITHUB_ENV"
 
-        FULL_PY_VERSION=$(pyenv install --list | grep "^  ${{ inputs.python-version }}" | grep -v 'dev' | grep -v 't$' | tail -n 1)
-        env PYTHON_CONFIGURE_OPTS="--enable-shared" pyenv install --skip-existing $FULL_PY_VERSION
+        export PATH="$PYENV_ROOT/bin:$PATH"
+        echo "$PYENV_ROOT/bin" >> "$GITHUB_PATH"
+        echo "PATH=$PYENV_ROOT/bin:$PATH" >> "$GITHUB_ENV"
 
-        PY_PREFIX=$(pyenv prefix $FULL_PY_VERSION)
-        echo "$PY_PREFIX/bin" >> $GITHUB_PATH
-        echo "PATH=$PY_PREFIX/bin:$PATH" >> $GITHUB_ENV
+        # Fetch pyenv straight from its repository at the requested ref.
+        if [ -d "$PYENV_ROOT/.git" ]; then
+          echo "  ====  pyenv found at $PYENV_ROOT, updating to ${PYENV_REF}"
+        elif pyenv -h > /dev/null 2> /dev/null; then
+          echo "  ====  pyenv found, but $PYENV_ROOT isn't a git checkout; using it as it is"
+        else
+          echo "  ====  pyenv not functional, installing at: $PYENV_ROOT"
+          rm -rf "$PYENV_ROOT"
+          git init --quiet "$PYENV_ROOT"
+          git -C "$PYENV_ROOT" remote add origin https://github.com/pyenv/pyenv.git
+        fi
+        if [ -d "$PYENV_ROOT/.git" ]; then
+          git -C "$PYENV_ROOT" fetch --quiet --depth 1 origin "${PYENV_REF}"
+          git -C "$PYENV_ROOT" checkout --quiet --force --detach FETCH_HEAD
+        fi
+
+        # Pick the newest matching release. Pre-releases are only used when allowed
+        # and no final release matches.
+        VERSION_RE=$(printf '%s' "${REQUESTED_PYTHON_VERSION}" | sed 's/\./\\./g')
+        if [ "${PATCH_SPECIFIED}" != "true" ]; then
+          VERSION_RE="${VERSION_RE}\\.[0-9]+"
+        fi
+        AVAILABLE=$(pyenv install --list | sed 's/^ *//')
+        FULL_PY_VERSION=$(echo "${AVAILABLE}" | grep -E "^${VERSION_RE}$" | tail -n 1)
+        if [ -z "${FULL_PY_VERSION}" ] && [ "${ALLOW_PRERELEASE}" = "true" ]; then
+          FULL_PY_VERSION=$(echo "${AVAILABLE}" | grep -E "^${VERSION_RE}(a|b|rc)[0-9]+$" | tail -n 1)
+        fi
+        if [ -z "${FULL_PY_VERSION}" ]; then
+          echo "::error::setup-python: pyenv has no release matching '${REQUESTED_PYTHON_VERSION}' (allow-prerelease: ${ALLOW_PRERELEASE})"
+          exit 1
+        fi
+        env PYTHON_CONFIGURE_OPTS="--enable-shared" pyenv install --skip-existing "$FULL_PY_VERSION"
+        echo "python-version=${FULL_PY_VERSION}" >> "$GITHUB_OUTPUT"
+
+        PY_PREFIX=$(pyenv prefix "$FULL_PY_VERSION")
+        echo "$PY_PREFIX/bin" >> "$GITHUB_PATH"
+        echo "PATH=$PY_PREFIX/bin:$PATH" >> "$GITHUB_ENV"
