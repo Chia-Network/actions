@@ -33,6 +33,7 @@ jobs:
             matrix: macos
             runs-on:
               arm:
+                blacksmith: [blacksmith-6vcpu-macos-15]
                 chia: [macOS, ARM64]
                 github: [macos-latest]
               intel:
@@ -42,9 +43,11 @@ jobs:
             matrix: ubuntu
             runs-on:
               arm:
+                blacksmith: [blacksmith-4vcpu-ubuntu-2404-arm]
                 github: [ubuntu-24.04-arm]
               intel:
-                github: [ubuntu-latest]
+                blacksmith: [blacksmith-4vcpu-ubuntu-2404]
+                github: [ubuntu-24.04]
           - name: Windows
             matrix: windows
             runs-on:
@@ -113,6 +116,9 @@ jobs:
           - name: Intel
             matrix: intel
         environment:
+          - name: Blacksmith
+            matrix: blacksmith
+            context: self-hosted
           - name: Chia
             matrix: chia
             context: self-hosted
@@ -124,6 +130,24 @@ jobs:
               matrix: windows
             arch:
               matrix: arm
+          - os:
+              matrix: windows
+            environment:
+              matrix: blacksmith
+          - os:
+              matrix: debian
+            environment:
+              matrix: blacksmith
+          - os:
+              matrix: rocky
+            environment:
+              matrix: blacksmith
+          - os:
+              matrix: macos
+            arch:
+              matrix: intel
+            environment:
+              matrix: blacksmith
           - os:
               matrix: windows
             environment:
@@ -165,6 +189,14 @@ jobs:
           PYTHON_CHECK: ${{ matrix.python.check }}
         run: |
           python ./setup-python/test_check_version.py
+
+      - name: Check the python-version output
+        env:
+          PYTHON_CHECK: ${{ matrix.python.check }}
+          PYTHON_OUTPUT: ${{ steps.run-the-action.outputs.python-version }}
+        run: |
+          echo "python-version output: ${PYTHON_OUTPUT}"
+          [[ "${PYTHON_OUTPUT}" == "${PYTHON_CHECK}"* ]]
 
       - name: Check for existence of shim
         if: ${{ matrix.os.matrix != 'windows' }}

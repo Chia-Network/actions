@@ -41,7 +41,7 @@ jobs:
               arm:
                 chia: [Linux, ARM64]
               intel:
-                github: [ubuntu-latest]
+                github: [ubuntu-24.04]
           - name: Docker Debian
             matrix: docker-debian
             native-python: true
