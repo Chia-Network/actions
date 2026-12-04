@@ -47,7 +47,7 @@ jobs:
                 github: [ubuntu-24.04-arm]
               intel:
                 blacksmith: [blacksmith-4vcpu-ubuntu-2404]
-                github: [ubuntu-24.04]
+                github: [ubuntu-latest]
           - name: Windows
             matrix: windows
             runs-on:
@@ -68,24 +68,6 @@ jobs:
               intel:
                 github: [ubuntu-22.04]
         python:
-          - name: "3.9"
-            action: "3.9"
-            check: "3.9"
-            patch-specified: false
-            allow-prerelease: false
-            matrix: "python3.9"
-          - name: "3.10"
-            action: "3.10"
-            check: "3.10"
-            patch-specified: false
-            allow-prerelease: false
-            matrix: "python3.10"
-          - name: "3.10.8"
-            action: "3.10.8"
-            check: "3.10.8"
-            patch-specified: true
-            allow-prerelease: false
-            matrix: "python3.10"
           - name: "3.11"
             action: "3.11"
             check: "3.11"
@@ -103,6 +85,13 @@ jobs:
             check: "3.13"
             patch-specified: false
             allow-prerelease: true
+            matrix: "python3.13"
+          # Pick a patch that actions/python-versions builds for every runner image in this matrix.
+          - name: "3.13.14"
+            action: "3.13.14"
+            check: "3.13.14"
+            patch-specified: true
+            allow-prerelease: false
             matrix: "python3.13"
           - name: "3.14"
             action: "3.14"
